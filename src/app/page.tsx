@@ -14,11 +14,18 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [extractedContent, setExtractedContent] = useState<ExtractedContent | null>(null);
   const [step, setStep] = useState<'input' | 'preview' | 'generating'>('input');
-  const [outputFormat, setOutputFormat] = useState<'epub' | 'pdf'>('pdf');
+  const [outputFormat, setOutputFormat] = useState<'epub' | 'pdf' | 'complete-pdf'>('pdf');
 
-  const handleExtractContent = async () => {
+  const handleExtractOrGenerate = async () => {
     if (!url.trim()) return;
     
+    // Complete PDF generation doesn't need preview, go directly
+    if (outputFormat === 'complete-pdf') {
+      handleGenerateCompletePDF();
+      return;
+    }
+    
+    // For other formats, extract content first for preview
     setIsLoading(true);
     setStep('preview');
     
@@ -75,9 +82,45 @@ export default function Home() {
     }
   };
 
+  const handleGenerateCompletePDF = async () => {
+    setIsLoading(true);
+    setStep('generating');
+    
+    try {
+      const response = await fetch('/api/generate-complete-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      
+      if (!response.ok) throw new Error('Failed to generate complete PDF');
+      
+      const blob = await response.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `${extractedContent?.title || 'website'}-complete.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(downloadUrl);
+      
+      setStep('input');
+      setExtractedContent(null);
+      setUrl('');
+    } catch (error) {
+      console.error('Error generating complete PDF:', error);
+      setStep('input'); // Go back to input for complete PDF since it doesn't need preview
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleGenerate = () => {
     if (outputFormat === 'pdf') {
       handleGeneratePDF();
+    } else if (outputFormat === 'complete-pdf') {
+      handleGenerateCompletePDF();
     } else {
       handleGenerateEPUB();
     }
@@ -163,7 +206,48 @@ export default function Home() {
                 </h2>
               </div>
               
-              <div className="space-y-4">
+              <div className="space-y-6">
+                {/* Format Selection */}
+                <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg">
+                  <h3 className="font-semibold text-label mb-4">Choose Output Format</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <button
+                      onClick={() => setOutputFormat('pdf')}
+                      className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
+                        outputFormat === 'pdf'
+                          ? 'bg-system-blue text-white shadow-lg'
+                          : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
+                      }`}
+                    >
+                      📄 Single Page PDF
+                      <div className="text-xs mt-1 opacity-75">Current page only</div>
+                    </button>
+                    <button
+                      onClick={() => setOutputFormat('complete-pdf')}
+                      className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
+                        outputFormat === 'complete-pdf'
+                          ? 'bg-system-blue text-white shadow-lg'
+                          : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
+                      }`}
+                    >
+                      📑 Complete Website PDF
+                      <div className="text-xs mt-1 opacity-75">All navigation pages</div>
+                    </button>
+                    <button
+                      onClick={() => setOutputFormat('epub')}
+                      className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
+                        outputFormat === 'epub'
+                          ? 'bg-system-blue text-white shadow-lg'
+                          : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
+                      }`}
+                    >
+                      📚 EPUB E-book
+                      <div className="text-xs mt-1 opacity-75">For e-readers</div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* URL Input */}
                 <div className="relative">
                   <input
                     type="url"
@@ -171,7 +255,7 @@ export default function Home() {
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://example.com/article"
                     className="w-full px-6 py-4 bg-tertiary-system-background text-label border border-separator rounded-xl focus:outline-none focus:ring-2 focus:ring-system-blue focus:border-transparent transition-all text-lg"
-                    onKeyDown={(e) => e.key === 'Enter' && handleExtractContent()}
+                    onKeyDown={(e) => e.key === 'Enter' && handleExtractOrGenerate()}
                   />
                   <div className="absolute inset-y-0 right-0 flex items-center pr-4">
                     <svg className="w-5 h-5 text-tertiary-label" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -181,17 +265,19 @@ export default function Home() {
                 </div>
                 
                 <button
-                  onClick={handleExtractContent}
+                  onClick={handleExtractOrGenerate}
                   disabled={!url.trim() || isLoading}
                   className="w-full bg-system-blue text-white px-8 py-4 rounded-xl font-semibold hover:bg-system-blue/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-lg shadow-lg"
                 >
                   {isLoading ? (
                     <div className="flex items-center justify-center">
                       <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-3"></div>
-                      Extracting Content...
+                      {outputFormat === 'complete-pdf' ? 'Analyzing Website...' : 'Extracting Content...'}
                     </div>
                   ) : (
-                    'Extract & Preview'
+                    outputFormat === 'complete-pdf' 
+                      ? 'Generate Complete Website PDF' 
+                      : 'Extract & Preview'
                   )}
                 </button>
               </div>
@@ -263,26 +349,39 @@ export default function Home() {
               {/* Format Selection */}
               <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg mb-6">
                 <h3 className="font-semibold text-label mb-4">Choose Output Format</h3>
-                <div className="flex gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <button
                     onClick={() => setOutputFormat('pdf')}
-                    className={`flex-1 px-4 py-3 rounded-xl font-semibold transition-all ${
+                    className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
                       outputFormat === 'pdf'
                         ? 'bg-system-blue text-white shadow-lg'
                         : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
                     }`}
                   >
-                    📄 PDF (Preserves Layout)
+                    📄 Single Page PDF
+                    <div className="text-xs mt-1 opacity-75">Current page only</div>
+                  </button>
+                  <button
+                    onClick={() => setOutputFormat('complete-pdf')}
+                    className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
+                      outputFormat === 'complete-pdf'
+                        ? 'bg-system-blue text-white shadow-lg'
+                        : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
+                    }`}
+                  >
+                    📑 Complete Website PDF
+                    <div className="text-xs mt-1 opacity-75">All linked pages</div>
                   </button>
                   <button
                     onClick={() => setOutputFormat('epub')}
-                    className={`flex-1 px-4 py-3 rounded-xl font-semibold transition-all ${
+                    className={`px-4 py-3 rounded-xl font-semibold transition-all text-center ${
                       outputFormat === 'epub'
                         ? 'bg-system-blue text-white shadow-lg'
                         : 'bg-tertiary-system-background text-label hover:bg-quaternary-system-background'
                     }`}
                   >
-                    📚 EPUB (E-reader)
+                    📚 EPUB E-book
+                    <div className="text-xs mt-1 opacity-75">For e-readers</div>
                   </button>
                 </div>
               </div>
@@ -323,10 +422,10 @@ export default function Home() {
                   </svg>
                 </div>
                 <h3 className="text-lg font-semibold text-label mb-2">
-                  Smart Extraction
+                  Complete Website Extraction
                 </h3>
                 <p className="text-secondary-label">
-                  AI-powered content extraction that removes ads, navigation, and focuses on the main article
+                  Extract single pages or entire websites with all navigation pages for comprehensive offline reading
                 </p>
               </div>
 
