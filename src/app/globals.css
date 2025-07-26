@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tailwindcss-uikit-colors/selector.css";
 
 :root {
   --background: #ffffff;

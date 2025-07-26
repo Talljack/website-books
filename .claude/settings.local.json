@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "WebFetch(domain:github.com)",
+      "Bash(find:*)",
+      "Bash(npm run dev:*)",
+      "Bash(pkill:*)",
+      "Bash(rm:*)",
+      "Bash(pnpm install:*)",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm dev:*)",
+      "Bash(pnpm list:*)",
+      "Bash(grep:*)",
+      "mcp__ide__getDiagnostics",
+      "Bash(pnpm build:*)",
+      "Bash(cp:*)",
+      "Bash(claude mcp add:*)",
+      "Bash(lsof:*)",
+      "Bash(kill:*)",
+      "Bash(ls -la /tmp/)",
+      "Bash(node:*)",
+      "Bash(curl:*)",
+      "Bash(ls:*)",
+      "Bash(pnpm remove:*)",
+      "Bash(cat:*)",
+      "Bash(unzip:*)"
+    ],
+    "deny": []
+  }
+}
