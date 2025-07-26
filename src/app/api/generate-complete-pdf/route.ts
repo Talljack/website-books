@@ -41,50 +41,199 @@ export async function POST(req: NextRequest) {
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 800 });
 
-    // Step 1: Extract navigation structure
+    // Step 1: Extract navigation structure with better depth handling
     console.log('Extracting navigation structure...');
     await page.goto(baseUrl, { waitUntil: 'networkidle2', timeout: 30000 });
     await new Promise(resolve => setTimeout(resolve, 2000));
 
+    // First, expand all collapsible navigation sections
+    console.log('Expanding collapsible navigation sections...');
+    await page.evaluate(() => {
+      // Find all navigation links that might have collapsible content
+      const navLinks = document.querySelectorAll('nav a[class*="flex items-center justify-between"]');
+      navLinks.forEach(link => {
+        const listItem = link.closest('li');
+        if (listItem) {
+          // Look for hidden/collapsed content
+          const hiddenDiv = listItem.querySelector('div[aria-hidden="true"]');
+          if (hiddenDiv && link instanceof HTMLElement) {
+            console.log(`Expanding section: ${link.textContent?.trim()}`);
+            link.click();
+          }
+        }
+      });
+    });
+    
+    // Wait for all expansions to complete
+    await new Promise(resolve => setTimeout(resolve, 1000));
+
     const navigationStructure = await page.evaluate((baseUrl) => {
       const pages: PageInfo[] = [];
+      const visitedUrls = new Set<string>();
+      const baseUrlObj = new URL(baseUrl);
       
-      // Find navigation container (adapt selectors based on website)
+      // Enhanced navigation selectors
       const navSelectors = [
         'nav[role="navigation"]',
         '.sidebar',
         '.navigation',
         '[class*="nav"]',
         '[class*="sidebar"]',
-        '[class*="menu"]'
+        '[class*="menu"]',
+        '[data-testid*="nav"]',
+        '.docs-nav',
+        '.doc-nav'
       ];
       
       let navContainer = null;
       for (const selector of navSelectors) {
         navContainer = document.querySelector(selector);
-        if (navContainer) break;
+        if (navContainer && navContainer.querySelectorAll('a[href]').length > 5) {
+          break;
+        }
       }
       
+      // Fallback: find container with most internal links
       if (!navContainer) {
-        // Fallback: look for any container with many links
         const containers = document.querySelectorAll('div, aside, section');
+        let maxLinks = 0;
         for (const container of containers) {
           const links = container.querySelectorAll('a[href]');
-          if (links.length > 5) {
+          let internalLinkCount = 0;
+          links.forEach(link => {
+            const href = link.getAttribute('href');
+            if (href && (href.startsWith('/') || href.includes(baseUrlObj.hostname))) {
+              internalLinkCount++;
+            }
+          });
+          
+          if (internalLinkCount > maxLinks) {
+            maxLinks = internalLinkCount;
             navContainer = container;
-            break;
           }
         }
       }
       
       if (!navContainer) return pages;
       
-      // Extract all navigation links
-      const links = navContainer.querySelectorAll('a[href]');
-      const baseUrlObj = new URL(baseUrl);
-      const visitedUrls = new Set();
+      console.log('Found navigation container:', navContainer.className);
       
-      links.forEach((link, index) => {
+      // Enhanced link extraction with proper hierarchical structure
+      function extractLinksRecursively(container: Element, level = 1): void {
+        // Find all navigation list items, including both visible and recently expanded ones
+        const listItems = container.querySelectorAll('li');
+        
+        listItems.forEach(listItem => {
+          // Get the direct link in this list item
+          const directLink = listItem.querySelector(':scope > a');
+          if (directLink) {
+            const href = directLink.getAttribute('href');
+            if (href) {
+              let fullUrl;
+              try {
+                fullUrl = new URL(href, baseUrl).href;
+              } catch {
+                return;
+              }
+              
+              const linkUrl = new URL(fullUrl);
+              if (linkUrl.hostname !== baseUrlObj.hostname) return;
+              if (visitedUrls.has(fullUrl)) return;
+              visitedUrls.add(fullUrl);
+              
+              if (linkUrl.pathname === new URL(baseUrl).pathname && linkUrl.hash) return;
+              
+              const title = directLink.textContent?.trim() || `Page ${pages.length + 1}`;
+              if (title.length < 2 || title.toLowerCase().includes('skip to')) return;
+              
+              // Determine level based on the link's class and position
+              let itemLevel = 1;
+              
+              // Check if this is a main navigation item (has font-bold class)
+              if (directLink.classList.contains('font-bold')) {
+                itemLevel = 1;
+              } else if (directLink.classList.contains('text-secondary') || 
+                        directLink.classList.contains('text-sm')) {
+                // This is a sub-item
+                itemLevel = 2;
+              } else {
+                // Fallback: calculate based on nesting
+                itemLevel = getElementDepth(listItem, container);
+              }
+              
+              pages.push({
+                title,
+                url: fullUrl,
+                level: Math.min(itemLevel, 4)
+              });
+              
+              console.log(`Added: ${title} (Level ${itemLevel})`);
+            }
+          }
+        });
+      }
+      
+      // Helper function to determine nesting depth - simplified
+      function getElementDepth(element: Element, container: Element): number {
+        let depth = 1;
+        let current = element;
+        
+        // Count parent UL elements
+        while (current && current !== container) {
+          current = current.parentElement;
+          if (current && (current.tagName === 'UL' || current.tagName === 'OL')) {
+            depth++;
+          }
+        }
+        
+        return Math.max(1, depth - 1); // Adjust to start from 1
+      }
+      
+      // Start extraction
+      extractLinksRecursively(navContainer, 1);
+      
+      // Also handle expandable sections (details/summary elements)
+      const expandableSections = navContainer.querySelectorAll('details, [class*="expand"], [class*="collaps"]');
+      expandableSections.forEach(section => {
+        // Try to expand it
+        if (section.tagName === 'DETAILS') {
+          (section as HTMLDetailsElement).open = true;
+        }
+        
+        // Extract links from expandable sections
+        const sectionLinks = section.querySelectorAll('a[href]');
+        sectionLinks.forEach(link => {
+          const href = link.getAttribute('href');
+          if (!href) return;
+          
+          let fullUrl;
+          try {
+            fullUrl = new URL(href, baseUrl).href;
+          } catch {
+            return;
+          }
+          
+          const linkUrl = new URL(fullUrl);
+          if (linkUrl.hostname !== baseUrlObj.hostname) return;
+          if (visitedUrls.has(fullUrl)) return;
+          visitedUrls.add(fullUrl);
+          
+          const title = link.textContent?.trim() || `Page ${pages.length + 1}`;
+          if (title.length < 2) return;
+          
+          pages.push({
+            title,
+            url: fullUrl,
+            level: 2 // Expandable content is usually sub-level
+          });
+          
+          console.log(`Added from expandable: ${title} (Level 2)`);
+        });
+      });
+      
+      // Also try to find "Next" or pagination links
+      const nextLinks = document.querySelectorAll('a[href*="next"], .next, [class*="next"], a[aria-label*="next"]');
+      nextLinks.forEach(link => {
         const href = link.getAttribute('href');
         if (!href) return;
         
@@ -95,111 +244,176 @@ export async function POST(req: NextRequest) {
           return;
         }
         
-        // Only include links from the same domain
         const linkUrl = new URL(fullUrl);
         if (linkUrl.hostname !== baseUrlObj.hostname) return;
-        
-        // Avoid duplicates
         if (visitedUrls.has(fullUrl)) return;
         visitedUrls.add(fullUrl);
         
-        // Determine level based on DOM hierarchy or class names
-        let level = 1;
-        const parent = link.closest('[class*="level"], [data-level], .indent, .nested');
-        if (parent) {
-          const classList = parent.className;
-          if (classList.includes('level-2') || classList.includes('indent-2')) level = 2;
-          else if (classList.includes('level-3') || classList.includes('indent-3')) level = 3;
-        }
-        
-        // Check nesting level by counting parent elements
-        let current = link.parentElement;
-        let nestLevel = 0;
-        while (current && current !== navContainer && nestLevel < 5) {
-          if (current.tagName === 'UL' || current.tagName === 'OL') {
-            nestLevel++;
-          }
-          current = current.parentElement;
-        }
-        level = Math.max(level, nestLevel);
-        
-        const title = link.textContent?.trim() || `Page ${index + 1}`;
-        
+        const title = link.textContent?.trim() || 'Next Page';
         pages.push({
           title,
           url: fullUrl,
-          level: Math.min(level, 3) // Limit to 3 levels
+          level: 1
         });
       });
       
       return pages;
     }, baseUrl);
 
-    console.log(`Found ${navigationStructure.length} pages to process`);
+    // Step 2: Extract content from each page with parallel processing
+    console.log('Extracting content from each page...');
+    const pagesWithContent: PageInfo[] = [];
+    
+    // Process pages in batches for better performance
+    const batchSize = 3; // Increase back to 3 for better throughput
+    const maxPages = navigationStructure.length; // Remove limit - get ALL pages for completeness
+    
+    console.log(`Found ${navigationStructure.length} pages to process (limiting to ${maxPages})`);
 
     if (navigationStructure.length === 0) {
       return NextResponse.json({ error: 'No navigation pages found' }, { status: 400 });
     }
-
-    // Step 2: Extract content from each page
-    console.log('Extracting content from each page...');
-    const pagesWithContent: PageInfo[] = [];
     
-    for (let i = 0; i < Math.min(navigationStructure.length, 20); i++) { // Limit to 20 pages for now
-      const pageInfo = navigationStructure[i];
-      console.log(`Processing page ${i + 1}/${navigationStructure.length}: ${pageInfo.title}`);
+    for (let i = 0; i < maxPages; i += batchSize) {
+      const batch = navigationStructure.slice(i, i + batchSize);
       
-      try {
-        await page.goto(pageInfo.url, { waitUntil: 'networkidle2', timeout: 20000 });
-        await new Promise(resolve => setTimeout(resolve, 1000));
+      const batchPromises = batch.map(async (pageInfo, batchIndex) => {
+        const globalIndex = i + batchIndex;
+        console.log(`Processing page ${globalIndex + 1}/${maxPages}: ${pageInfo.title}`);
         
-        const content = await page.evaluate(() => {
-          // Remove navigation and other unnecessary elements
-          const selectorsToRemove = [
-            'nav', 'header', 'footer', '.sidebar', '.navigation', 
-            '.breadcrumb', '.social-share', '.ad', '.advertisement'
-          ];
-          
-          selectorsToRemove.forEach(selector => {
-            const elements = document.querySelectorAll(selector);
-            elements.forEach(el => el.remove());
+        // Create a new page for each batch item to avoid conflicts
+        const pageInstance = await browser.newPage();
+        pageInstance.setDefaultTimeout(20000); // Increase timeout for complete extraction
+        
+        try {
+          await pageInstance.goto(pageInfo.url, { 
+            waitUntil: 'networkidle2', // Wait for full loading for complete content
+            timeout: 20000 
           });
           
-          // Find main content
-          const contentSelectors = [
-            'main', '[role="main"]', '.content', '.main-content', 
-            '.article', 'article', '.post-content', '.entry-content'
-          ];
+          // Wait longer for dynamic content to fully load
+          await new Promise(resolve => setTimeout(resolve, 3000));
           
-          let mainContent = null;
-          for (const selector of contentSelectors) {
-            mainContent = document.querySelector(selector);
-            if (mainContent) break;
-          }
+          const content = await pageInstance.evaluate(() => {
+            // Remove navigation and other unnecessary elements
+            const selectorsToRemove = [
+              'nav', 'header', 'footer', '.sidebar', '.navigation', 
+              '.breadcrumb', '.social-share', '.ad', '.advertisement',
+              '[class*="nav"]', '[role="navigation"]', '.toc'
+            ];
+            
+            selectorsToRemove.forEach(selector => {
+              const elements = document.querySelectorAll(selector);
+              elements.forEach(el => el.remove());
+            });
+            
+            // Find main content with better selectors
+            const contentSelectors = [
+              'main', '[role="main"]', '.main-content', '.content', 
+              '.article', 'article', '.post-content', '.entry-content',
+              '.doc-content', '.docs-content', '[class*="content"]'
+            ];
+            
+            let mainContent = null;
+            for (const selector of contentSelectors) {
+              mainContent = document.querySelector(selector);
+              if (mainContent && mainContent.textContent && mainContent.textContent.trim().length > 100) {
+                break;
+              }
+            }
+            
+            if (!mainContent) {
+              // Fallback: look for the largest text container
+              const allDivs = document.querySelectorAll('div');
+              let largestDiv = null;
+              let maxLength = 0;
+              
+              allDivs.forEach(div => {
+                const text = div.textContent?.trim() || '';
+                if (text.length > maxLength && text.length > 200) {
+                  maxLength = text.length;
+                  largestDiv = div;
+                }
+              });
+              
+              mainContent = largestDiv || document.body;
+            }
+            
+            return mainContent?.innerHTML || '';
+          });
           
-          if (!mainContent) {
-            mainContent = document.body;
-          }
+          await pageInstance.close();
           
-          return mainContent?.innerHTML || '';
-        });
-        
-        pagesWithContent.push({
-          ...pageInfo,
-          content
-        });
-        
-      } catch (error) {
-        console.error(`Error processing page ${pageInfo.title}:`, error);
-        pagesWithContent.push({
-          ...pageInfo,
-          content: `<p>Error loading content for ${pageInfo.title}</p>`
-        });
+          return {
+            ...pageInfo,
+            content
+          };
+          
+        } catch (error) {
+          console.error(`Error processing page ${pageInfo.title}:`, error);
+          await pageInstance.close();
+          
+          return {
+            ...pageInfo,
+            content: `<p><em>Error loading content for ${pageInfo.title}</em></p>`
+          };
+        }
+      });
+      
+      // Wait for the current batch to complete
+      const batchResults = await Promise.all(batchPromises);
+      pagesWithContent.push(...batchResults);
+      
+      console.log(`Batch ${Math.floor(i/batchSize) + 1} completed. Processed ${pagesWithContent.length}/${maxPages} pages`);
+      
+      // Brief pause between batches to avoid overwhelming the server
+      if (i + batchSize < maxPages) {
+        await new Promise(resolve => setTimeout(resolve, 1000)); // Increase pause for stability
       }
     }
 
     // Step 3: Generate combined HTML for PDF
     const websiteTitle = await page.evaluate(() => document.title || 'Website Documentation');
+    
+    // Function to generate nested table of contents
+    function generateNestedTOC(pages: PageInfo[]): string {
+      let tocHtml = '<ul>';
+      let currentLevel = 1;
+      let levelStack: number[] = [1];
+      
+      pages.forEach((pageInfo, index) => {
+        const level = pageInfo.level;
+        
+        if (level > currentLevel) {
+          // Going deeper - open new nested lists
+          for (let i = currentLevel; i < level; i++) {
+            tocHtml += '<ul>';
+            levelStack.push(i + 1);
+          }
+        } else if (level < currentLevel) {
+          // Going up - close nested lists
+          for (let i = currentLevel; i > level; i--) {
+            tocHtml += '</ul>';
+            levelStack.pop();
+          }
+        }
+        
+        tocHtml += `<li class="level-${level}">
+          <a href="#page-${index}">${pageInfo.title}</a>
+        </li>`;
+        
+        currentLevel = level;
+      });
+      
+      // Close any remaining open lists
+      while (levelStack.length > 1) {
+        tocHtml += '</ul>';
+        levelStack.pop();
+      }
+      
+      tocHtml += '</ul>';
+      return tocHtml;
+    }
     
     const combinedHtml = `
     <!DOCTYPE html>
@@ -251,15 +465,86 @@ export async function POST(req: NextRequest) {
         .toc ul {
           list-style: none;
           padding: 0;
+          margin: 0;
+        }
+        
+        .toc > ul {
+          padding-left: 0;
+        }
+        
+        .toc ul ul {
+          padding-left: 30px;
+          margin-top: 8px;
+          margin-bottom: 8px;
+        }
+        
+        .toc ul ul ul {
+          padding-left: 50px;
+        }
+        
+        .toc ul ul ul ul {
+          padding-left: 70px;
         }
         
         .toc li {
-          margin: 5px 0;
-          padding-left: ${20}px;
+          margin: 12px 0;
+          line-height: 1.6;
         }
         
-        .toc .level-2 { padding-left: 40px; }
-        .toc .level-3 { padding-left: 60px; }
+        .toc .level-1 {
+          margin: 15px 0;
+        }
+        
+        .toc .level-2 {
+          margin: 8px 0;
+        }
+        
+        .toc .level-3 {
+          margin: 5px 0;
+        }
+        
+        .toc .level-4 {
+          margin: 3px 0;
+        }
+        
+        .toc a {
+          color: #2c3e50;
+          text-decoration: none;
+          display: block;
+          padding: 2px 0;
+        }
+        
+        .toc a:hover {
+          color: #3498db;
+        }
+        
+        .toc .level-1 > a {
+          font-weight: bold;
+          font-size: 1.3em;
+          color: #2c3e50;
+          margin: 10px 0;
+        }
+        
+        .toc .level-2 > a {
+          font-weight: 500;
+          font-size: 1em;
+          color: #555;
+          margin: 6px 0;
+        }
+        
+        .toc .level-3 > a {
+          font-weight: normal;
+          font-size: 0.9em;
+          color: #777;
+          margin: 4px 0;
+        }
+        
+        .toc .level-4 > a {
+          font-weight: normal;
+          font-size: 0.85em;
+          color: #888;
+          margin: 3px 0;
+        }
         
         .chapter {
           page-break-before: always;
@@ -273,9 +558,30 @@ export async function POST(req: NextRequest) {
           margin-bottom: 30px;
         }
         
-        .chapter-title.level-1 { font-size: 2.5em; }
-        .chapter-title.level-2 { font-size: 2em; margin-left: 20px; }
-        .chapter-title.level-3 { font-size: 1.5em; margin-left: 40px; }
+        .chapter-title.level-1 { 
+          font-size: 2.8em; 
+          color: #2c3e50;
+          margin-left: 0;
+          margin-bottom: 40px;
+        }
+        .chapter-title.level-2 { 
+          font-size: 2.2em; 
+          color: #34495e;
+          margin-left: 0;
+          margin-bottom: 30px;
+        }
+        .chapter-title.level-3 { 
+          font-size: 1.8em; 
+          color: #566573;
+          margin-left: 0;
+          margin-bottom: 25px;
+        }
+        .chapter-title.level-4 { 
+          font-size: 1.5em; 
+          color: #717d7e;
+          margin-left: 0;
+          margin-bottom: 20px;
+        }
         
         h1, h2, h3, h4, h5, h6 {
           color: #2c3e50;
@@ -350,13 +656,7 @@ export async function POST(req: NextRequest) {
       <!-- Table of Contents -->
       <div class="toc">
         <h2>Table of Contents</h2>
-        <ul>
-          ${pagesWithContent.map((page, index) => 
-            `<li class="level-${page.level}">
-              <a href="#page-${index}">${page.title}</a>
-            </li>`
-          ).join('')}
-        </ul>
+        ${generateNestedTOC(pagesWithContent)}
       </div>
       
       <!-- Content Pages -->

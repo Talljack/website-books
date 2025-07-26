@@ -19,6 +19,7 @@ This is a Next.js application for converting websites into importable book forma
 - `pnpm start` - Start production server
 - `pnpm lint` - Run ESLint
 - `pnpm install` - Install dependencies
+- `pnpm lint:claude` - Run code linting with Claude
 
 ## Project Structure
 
