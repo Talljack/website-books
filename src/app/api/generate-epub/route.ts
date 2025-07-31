@@ -11,13 +11,33 @@ interface ExtractedContent {
   description?: string;
 }
 
-export async function POST(req: NextRequest) {
+const updateProgress = async (sessionId: string | null, stage: string, progress: number, message: string) => {
+  if (!sessionId) return;
+  
   try {
-    const { content }: { url: string; content: ExtractedContent } = await req.json();
+    await fetch(`${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, stage, progress, message })
+    });
+  } catch (error) {
+    console.error('Failed to update progress:', error);
+  }
+};
+
+export async function POST(req: NextRequest) {
+  let sessionId: string | null = null;
+  
+  try {
+    const { content, sessionId: requestSessionId }: { url: string; content: ExtractedContent; sessionId: string } = await req.json();
+    sessionId = requestSessionId;
 
     if (!content || !content.title || !content.content) {
       return NextResponse.json({ error: 'Content data is required' }, { status: 400 });
     }
+
+    // Update progress: Starting
+    await updateProgress(sessionId, 'initializing', 10, 'Initializing EPUB generation...');
 
     // Generate unique filename with proper string path
     const timestamp = Date.now();
@@ -26,6 +46,9 @@ export async function POST(req: NextRequest) {
     // Ensure path is a proper string
     console.log('Temp file path type:', typeof tempFilePath);
     console.log('Temp file path value:', tempFilePath);
+
+    // Update progress: Processing content
+    await updateProgress(sessionId, 'processing', 30, 'Processing content for EPUB...');
 
     // Clean and prepare content for EPUB (better HTML processing)
     let cleanContent = content.content
@@ -45,25 +68,29 @@ export async function POST(req: NextRequest) {
       .replace(/<hr>/gi, '<hr/>')
       .replace(/<img([^>]*?)>/gi, '<img$1/>');
 
-    // Create EPUB options
-    const options = {
-      title: content.title,
-      author: content.author || 'Unknown Author',
-      description: content.description || 'Converted website content',
-      publisher: 'Website to Book Converter',
-      date: new Date().toISOString().split('T')[0],
-      lang: 'en',
-      content: [
-        {
-          title: content.title,
-          data: cleanContent
-        }
-      ],
-      verbose: false,
-    };
+    // Create EPUB options (for reference, not used in manual generation)
+    // const options = {
+    //   title: content.title,
+    //   author: content.author || 'Unknown Author',
+    //   description: content.description || 'Converted website content',
+    //   publisher: 'Website to Book Converter',
+    //   date: new Date().toISOString().split('T')[0],
+    //   lang: 'en',
+    //   content: [
+    //     {
+    //       title: content.title,
+    //       data: cleanContent
+    //     }
+    //   ],
+    //   verbose: false,
+    // };
+
+    // Update progress: Generating EPUB
+    await updateProgress(sessionId, 'generating', 60, 'Generating EPUB structure...');
 
     // Generate EPUB manually using JSZip
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const JSZip = require('jszip');
       const zip = new JSZip();
       
@@ -238,6 +265,9 @@ export async function POST(req: NextRequest) {
       
       oebps?.file('chapter1.xhtml', chapterXhtml);
       
+      // Update progress: Finalizing
+      await updateProgress(sessionId, 'finalizing', 80, 'Finalizing EPUB file...');
+      
       // Generate ZIP file
       const zipBuffer = await zip.generateAsync({ 
         type: 'nodebuffer',
@@ -246,12 +276,20 @@ export async function POST(req: NextRequest) {
       });
       
       // Write to file
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       await require('fs').promises.writeFile(tempFilePath, zipBuffer);
       
       console.log('EPUB generation completed successfully');
+      
+      // Update progress: Completed
+      await updateProgress(sessionId, 'completed', 100, 'EPUB generation completed!');
     } catch (epubError) {
       console.error('EPUB generation error:', epubError);
       console.error('Stack trace:', epubError instanceof Error ? epubError.stack : 'No stack trace');
+      
+      // Update progress: Error
+      await updateProgress(sessionId, 'error', 0, `EPUB generation failed: ${epubError instanceof Error ? epubError.message : 'Unknown error'}`);
+      
       throw new Error(`EPUB generation failed: ${epubError instanceof Error ? epubError.message : 'Unknown error'}`);
     }
 
@@ -283,6 +321,9 @@ export async function POST(req: NextRequest) {
 
   } catch (error: unknown) {
     console.error('EPUB generation error:', error);
+    
+    // Update progress: Error
+    await updateProgress(sessionId, 'error', 0, `Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
     
     return NextResponse.json(
       { error: 'Failed to generate EPUB file', details: error instanceof Error ? error.message : 'Unknown error' }, 

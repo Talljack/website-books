@@ -89,3 +89,7 @@ Convert websites into EPUB format compatible with Apple Books and other e-reader
 - Focus on clean, readable code for website-to-book conversion functionality
 - Handle long-running scraping operations with proper loading states
 - Implement error handling for invalid URLs and scraping failures
+
+## Code Quality Rules
+
+- Always check the code linting and formatting

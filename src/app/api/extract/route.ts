@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 
+export const maxDuration = 30;
+
 export async function POST(req: NextRequest) {
   try {
     const { url } = await req.json();
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest) {
         'Accept-Encoding': 'gzip, deflate',
         'Connection': 'keep-alive',
       },
-      timeout: 10000,
+      timeout: 0,
     });
 
     const $ = cheerio.load(response.data);

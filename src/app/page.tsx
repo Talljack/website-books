@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import ProgressModal from '@/components/ProgressModal';
+import PreviewModal from '@/components/PreviewModal';
 
 interface ExtractedContent {
   title: string;
@@ -13,8 +15,12 @@ export default function Home() {
   const [url, setUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [extractedContent, setExtractedContent] = useState<ExtractedContent | null>(null);
+  const [filename, setFilename] = useState('');
   const [step, setStep] = useState<'input' | 'preview' | 'generating'>('input');
   const [outputFormat, setOutputFormat] = useState<'epub' | 'pdf' | 'complete-pdf'>('pdf');
+  const [showProgress, setShowProgress] = useState(false);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
 
   const handleExtractOrGenerate = async () => {
     if (!url.trim()) return;
@@ -40,6 +46,7 @@ export default function Home() {
       
       const data = await response.json();
       setExtractedContent(data);
+      setFilename(data.title || 'document');
     } catch (error) {
       console.error('Error extracting content:', error);
       setStep('input');
@@ -48,15 +55,25 @@ export default function Home() {
     }
   };
 
+  const handlePreviewWebsite = () => {
+    if (!url.trim()) return;
+    setShowPreview(true);
+  };
+
   const handleGeneratePDF = async () => {
     setIsLoading(true);
     setStep('generating');
+    
+    // Generate unique session ID for progress tracking
+    const sessionId = `pdf-single-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    setCurrentSessionId(sessionId);
+    setShowProgress(true);
     
     try {
       const response = await fetch('/api/generate-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, sessionId }),
       });
       
       if (!response.ok) throw new Error('Failed to generate PDF');
@@ -65,18 +82,14 @@ export default function Home() {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `${extractedContent?.title || 'website'}.pdf`;
+      a.download = `${filename || 'website'}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(downloadUrl);
       
-      setStep('input');
-      setExtractedContent(null);
-      setUrl('');
     } catch (error) {
       console.error('Error generating PDF:', error);
-      setStep('preview');
     } finally {
       setIsLoading(false);
     }
@@ -86,11 +99,16 @@ export default function Home() {
     setIsLoading(true);
     setStep('generating');
     
+    // Generate unique session ID for progress tracking
+    const sessionId = `pdf-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    setCurrentSessionId(sessionId);
+    setShowProgress(true);
+    
     try {
       const response = await fetch('/api/generate-complete-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, sessionId }),
       });
       
       if (!response.ok) throw new Error('Failed to generate complete PDF');
@@ -99,18 +117,14 @@ export default function Home() {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `${extractedContent?.title || 'website'}-complete.pdf`;
+      a.download = `${filename || 'website'}-complete.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(downloadUrl);
       
-      setStep('input');
-      setExtractedContent(null);
-      setUrl('');
     } catch (error) {
       console.error('Error generating complete PDF:', error);
-      setStep('input'); // Go back to input for complete PDF since it doesn't need preview
     } finally {
       setIsLoading(false);
     }
@@ -132,6 +146,11 @@ export default function Home() {
     setIsLoading(true);
     setStep('generating');
     
+    // Generate unique session ID for progress tracking
+    const sessionId = `epub-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    setCurrentSessionId(sessionId);
+    setShowProgress(true);
+    
     try {
       const response = await fetch('/api/generate-epub', {
         method: 'POST',
@@ -139,6 +158,7 @@ export default function Home() {
         body: JSON.stringify({
           url,
           content: extractedContent,
+          sessionId,
         }),
       });
       
@@ -148,18 +168,14 @@ export default function Home() {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `${extractedContent.title || 'book'}.epub`;
+      a.download = `${filename || 'book'}.epub`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(downloadUrl);
       
-      setStep('input');
-      setExtractedContent(null);
-      setUrl('');
     } catch (error) {
       console.error('Error generating EPUB:', error);
-      setStep('preview');
     } finally {
       setIsLoading(false);
     }
@@ -169,6 +185,39 @@ export default function Home() {
     setStep('input');
     setExtractedContent(null);
     setUrl('');
+    setFilename('');
+    setShowProgress(false);
+    setCurrentSessionId(null);
+  };
+
+  const handleProgressComplete = () => {
+    // PDF generation completed, reset UI
+    setStep('input');
+    setExtractedContent(null);
+    setUrl('');
+    setFilename('');
+  };
+
+  const handleProgressClose = () => {
+    setShowProgress(false);
+    setCurrentSessionId(null);
+    setStep('input');
+    setExtractedContent(null);
+    setUrl('');
+    setFilename('');
+  };
+
+  const handlePreviewClose = () => {
+    setShowPreview(false);
+  };
+
+  const handlePreviewGenerate = () => {
+    setShowPreview(false);
+    if (outputFormat === 'complete-pdf') {
+      handleGenerateCompletePDF();
+    } else {
+      handleExtractOrGenerate();
+    }
   };
 
   return (
@@ -267,7 +316,7 @@ export default function Home() {
                 <button
                   onClick={handleExtractOrGenerate}
                   disabled={!url.trim() || isLoading}
-                  className="w-full bg-system-blue text-white px-8 py-4 rounded-xl font-semibold hover:bg-system-blue/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-lg shadow-lg"
+                  className="w-full bg-system-blue text-white px-8 py-4 rounded-xl font-semibold hover:bg-system-blue/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-lg shadow-lg mb-3"
                 >
                   {isLoading ? (
                     <div className="flex items-center justify-center">
@@ -280,16 +329,30 @@ export default function Home() {
                       : 'Extract & Preview'
                   )}
                 </button>
+                
+                <button
+                  onClick={handlePreviewWebsite}
+                  disabled={!url.trim() || isLoading}
+                  className="w-full bg-secondary-system-background text-label border border-separator px-6 py-3 rounded-xl font-medium hover:bg-tertiary-system-background disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                >
+                  <div className="flex items-center justify-center">
+                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                    Preview Website
+                  </div>
+                </button>
               </div>
             </div>
           )}
 
           {step === 'preview' && extractedContent && (
             <div className="space-y-6">
-              {/* Preview Header */}
+              {/* Export Settings */}
               <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-2xl font-semibold text-label">Content Preview</h2>
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-2xl font-semibold text-label">Export Settings</h2>
                   <button
                     onClick={handleReset}
                     className="text-secondary-label hover:text-label transition-colors"
@@ -300,55 +363,32 @@ export default function Home() {
                   </button>
                 </div>
                 
-                <div className="grid md:grid-cols-2 gap-6">
+                <div className="space-y-6">
+                  {/* Filename Input */}
                   <div>
-                    <h3 className="font-semibold text-label mb-2">Book Title</h3>
-                    <p className="text-secondary-label text-lg">{extractedContent.title}</p>
+                    <label className="block font-semibold text-label mb-2">File Name</label>
+                    <input
+                      type="text"
+                      value={filename}
+                      onChange={(e) => setFilename(e.target.value)}
+                      placeholder="Enter filename"
+                      className="w-full px-4 py-3 bg-tertiary-system-background text-label border border-separator rounded-xl focus:outline-none focus:ring-2 focus:ring-system-blue focus:border-transparent transition-all"
+                    />
                   </div>
+                  
+                  {/* Source Display */}
                   <div>
-                    <h3 className="font-semibold text-label mb-2">Source</h3>
-                    <p className="text-secondary-label text-sm truncate">{url}</p>
+                    <label className="block font-semibold text-label mb-2">Source</label>
+                    <div className="px-4 py-3 bg-tertiary-system-background text-secondary-label rounded-xl border border-separator">
+                      {url}
+                    </div>
                   </div>
-                </div>
-              </div>
-
-              {/* Content Preview */}
-              <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-label">Content Preview</h3>
-                  <div className="text-secondary-label text-sm">
-                    {extractedContent.content.replace(/<[^>]*>/g, '').split(/\s+/).length} words
-                  </div>
-                </div>
-                <div className="bg-tertiary-system-background rounded-xl p-6 max-h-[600px] overflow-y-auto">
-                  <div 
-                    className="prose prose-lg max-w-none text-label
-                              prose-headings:text-label prose-headings:font-semibold
-                              prose-h1:text-2xl prose-h1:mb-4 prose-h1:mt-0
-                              prose-h2:text-xl prose-h2:mb-3 prose-h2:mt-6
-                              prose-h3:text-lg prose-h3:mb-2 prose-h3:mt-4
-                              prose-p:text-label prose-p:mb-4 prose-p:leading-relaxed
-                              prose-blockquote:border-l-4 prose-blockquote:border-system-blue/30 
-                              prose-blockquote:pl-4 prose-blockquote:italic prose-blockquote:text-secondary-label
-                              prose-ul:text-label prose-ol:text-label prose-li:mb-1
-                              prose-code:bg-quaternary-system-background prose-code:px-1 prose-code:py-0.5 
-                              prose-code:rounded prose-code:text-sm prose-code:text-label
-                              prose-pre:bg-quaternary-system-background prose-pre:p-4 prose-pre:rounded-lg 
-                              prose-pre:overflow-x-auto prose-pre:text-sm prose-pre:text-label"
-                    dangerouslySetInnerHTML={{ __html: extractedContent.content }}
-                  />
-                </div>
-                <div className="mt-4 flex items-center text-tertiary-label text-sm">
-                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  This is how your content will appear in the generated EPUB book
                 </div>
               </div>
 
               {/* Format Selection */}
-              <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg mb-6">
-                <h3 className="font-semibold text-label mb-4">Choose Output Format</h3>
+              <div className="bg-secondary-system-background rounded-2xl p-6 shadow-lg">
+                <h3 className="font-semibold text-label mb-4">Export Format</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <button
                     onClick={() => setOutputFormat('pdf')}
@@ -460,6 +500,22 @@ export default function Home() {
           )}
         </main>
       </div>
+      
+      {/* Progress Modal */}
+      <ProgressModal
+        isOpen={showProgress}
+        sessionId={currentSessionId}
+        onClose={handleProgressClose}
+        onComplete={handleProgressComplete}
+      />
+      
+      {/* Preview Modal */}
+      <PreviewModal
+        isOpen={showPreview}
+        url={url}
+        onClose={handlePreviewClose}
+        onGenerate={handlePreviewGenerate}
+      />
     </div>
   );
 }

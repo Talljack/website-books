@@ -3,12 +3,29 @@ import puppeteer from 'puppeteer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const updateProgress = async (sessionId: string | null, stage: string, progress: number, message: string) => {
+  if (!sessionId) return;
+  
+  try {
+    await fetch(`${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, stage, progress, message })
+    });
+  } catch (error) {
+    console.error('Failed to update progress:', error);
+  }
+};
 
 export async function POST(req: NextRequest) {
   let browser;
+  let sessionId: string | null = null;
   
   try {
-    const { url } = await req.json();
+    const { url, sessionId: requestSessionId } = await req.json();
+    sessionId = requestSessionId;
 
     if (!url) {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 });
@@ -23,9 +40,13 @@ export async function POST(req: NextRequest) {
 
     console.log('Generating PDF for URL:', url);
 
+    // Update progress: Starting
+    await updateProgress(sessionId, 'initializing', 10, 'Initializing PDF generation...');
+
     // Launch Puppeteer browser
     browser = await puppeteer.launch({
       headless: true,
+      protocolTimeout: 0,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
@@ -33,23 +54,32 @@ export async function POST(req: NextRequest) {
         '--disable-accelerated-2d-canvas',
         '--no-first-run',
         '--no-zygote',
-        '--disable-gpu'
+        '--disable-gpu',
+        '--disable-web-security',
+        '--disable-features=VizDisplayCompositor'
       ]
     });
 
     const page = await browser.newPage();
     
+    // Update progress: Opening page
+    await updateProgress(sessionId, 'extracting', 30, 'Loading website content...');
+    
     // Set viewport for better rendering
     await page.setViewport({ width: 1200, height: 800 });
+    page.setDefaultTimeout(0);
     
     // Navigate to the URL
     await page.goto(url, { 
       waitUntil: 'networkidle2',
-      timeout: 30000 
+      timeout: 0
     });
 
     // Wait a bit more for any dynamic content to load
     await new Promise(resolve => setTimeout(resolve, 2000));
+
+    // Update progress: Processing content
+    await updateProgress(sessionId, 'processing', 60, 'Processing page content...');
 
     // Get page title for filename before modifications
     const title = await page.title() || 'website';
@@ -174,6 +204,9 @@ export async function POST(req: NextRequest) {
       document.head.appendChild(style);
     });
 
+    // Update progress: Generating PDF
+    await updateProgress(sessionId, 'generating', 80, 'Generating PDF document...');
+
     // Generate PDF
     const pdfBuffer = await page.pdf({
       format: 'A4',
@@ -195,6 +228,9 @@ export async function POST(req: NextRequest) {
 
     await browser.close();
 
+    // Update progress: Completed
+    await updateProgress(sessionId, 'completed', 100, 'PDF generation completed!');
+
     const safeTitle = title
       .replace(/[^a-zA-Z0-9\s\-_]/g, '')
       .replace(/\s+/g, '-')
@@ -212,6 +248,9 @@ export async function POST(req: NextRequest) {
 
   } catch (error: unknown) {
     console.error('PDF generation error:', error);
+    
+    // Update progress: Error
+    await updateProgress(sessionId, 'error', 0, `Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
     
     if (browser) {
       await browser.close();

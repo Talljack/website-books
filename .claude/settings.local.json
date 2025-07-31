@@ -24,7 +24,13 @@
       "Bash(ls:*)",
       "Bash(pnpm remove:*)",
       "Bash(cat:*)",
-      "Bash(unzip:*)"
+      "Bash(unzip:*)",
+      "WebFetch(domain:docs.anthropic.com)",
+      "Bash(pnpm approve-builds:*)",
+      "Bash(PORT=3000 pnpm dev)",
+      "Bash(pnpm lint:*)",
+      "Bash(true)",
+      "Bash(npx tsc:*)"
     ],
     "deny": []
   }
