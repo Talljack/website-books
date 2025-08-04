@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
       console.log('Found navigation container:', navContainer.className || navContainer.tagName);
       
       // Enhanced link extraction with proper hierarchical structure
-      const extractLinksRecursively = (container: Element, _level = 1): void => {
+      const extractLinksRecursively = (container: Element): void => {
         // Find all navigation list items, including both visible and recently expanded ones
         const listItems = container.querySelectorAll('li');
         
@@ -345,7 +345,7 @@ export async function POST(req: NextRequest) {
       }
       
       // Start extraction
-      extractLinksRecursively(navContainer, 1);
+      extractLinksRecursively(navContainer);
       
       // Also handle expandable sections (details/summary elements)
       const expandableSections = navContainer.querySelectorAll('details, [class*="expand"], [class*="collaps"]');
@@ -629,12 +629,13 @@ export async function POST(req: NextRequest) {
         }
         
         body {
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-          line-height: 1.6;
-          color: #333;
+          font-family: "Tiempos", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          line-height: 1.65;
+          color: #0E0E0E;
           margin: 0;
           padding: 0;
-          font-size: 14px;
+          font-size: 16px;
+          background: #FDFDF7;
         }
         
         /* Preserve original website styling */
@@ -850,10 +851,12 @@ export async function POST(req: NextRequest) {
         }
         
         h1, h2, h3, h4, h5, h6 {
-          color: #2c3e50;
-          margin-top: 30px;
-          margin-bottom: 15px;
+          font-family: "Styrene Display", -apple-system, BlinkMacSystemFont, sans-serif;
+          color: #0E0E0E;
+          margin-top: 2.5rem;
+          margin-bottom: 1rem;
           font-weight: 600;
+          letter-spacing: -0.025em;
         }
         
         /* Preserve original content styling */
@@ -871,24 +874,60 @@ export async function POST(req: NextRequest) {
         
         /* Code styling to match documentation sites */
         pre, code {
-          background: #f6f8fa;
-          border: 1px solid #e1e4e8;
-          border-radius: 6px;
-          font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-          font-size: 13px;
-        }
-        
-        pre {
-          padding: 16px;
-          margin: 16px 0;
-          overflow-x: auto;
-          page-break-inside: avoid;
+          font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', 'Courier New', monospace;
+          font-size: 14px;
+          line-height: 1.45;
         }
         
         code {
-          padding: 3px 6px;
-          background: #f6f8fa;
+          background: rgba(0, 0, 0, 0.05);
+          border: 1px solid rgba(0, 0, 0, 0.1);
+          padding: 0.2em 0.4em;
+          border-radius: 6px;
+          font-weight: 400;
         }
+        
+        pre {
+          background: #f8f9fa;
+          border: 1px solid #e9ecef;
+          border-radius: 8px;
+          padding: 1.5rem;
+          margin: 1.5rem 0;
+          overflow-x: auto;
+          page-break-inside: avoid;
+          position: relative;
+        }
+        
+        pre code {
+          background: none;
+          border: none;
+          padding: 0;
+          border-radius: 0;
+          font-size: inherit;
+        }
+        
+        /* Copy button styling for code blocks */
+        pre::before {
+          content: "Copy";
+          position: absolute;
+          top: 0.75rem;
+          right: 0.75rem;
+          background: rgba(0, 0, 0, 0.1);
+          padding: 0.25rem 0.5rem;
+          border-radius: 4px;
+          font-size: 12px;
+          color: #666;
+          font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        
+        /* Syntax highlighting approximation */
+        .token.comment { color: #6f7676; font-style: italic; }
+        .token.string { color: #032f62; }
+        .token.keyword { color: #d73a49; font-weight: 600; }
+        .token.function { color: #6f42c1; }
+        .token.number { color: #005cc5; }
+        .token.operator { color: #d73a49; }
+        .token.punctuation { color: #24292e; }
         
         /* Lists styling */
         ul, ol {
@@ -975,10 +1014,12 @@ export async function POST(req: NextRequest) {
         }
         
         blockquote {
-          border-left: 4px solid #3498db;
-          margin: 20px 0;
-          padding-left: 20px;
-          font-style: italic;
+          border-left: 4px solid #D4A27F;
+          background: rgba(212, 162, 127, 0.1);
+          margin: 1.5rem 0;
+          padding: 1rem 1.5rem;
+          border-radius: 0 8px 8px 0;
+          font-style: normal;
         }
         
         img {
